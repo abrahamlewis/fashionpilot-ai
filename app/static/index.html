@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FashionPilot AI · 商家经营与 AI 营销助手</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#fdf4f3',
+              100: '#fbe6e3',
+              500: '#c85a48',
+              600: '#b14736',
+              700: '#92382a',
+              900: '#1f1d20',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="bg-[#faf8f6] text-stone-800 antialiased">
+  <!-- Toast notification container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Auth View (Login / Register) -->
+  <div id="auth-view" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#faf8f6] via-[#f7efec] to-[#f1e9e6]">
+    <div class="w-full max-w-4xl bg-white rounded-3xl shadow-xl border border-stone-200/80 overflow-hidden grid md:grid-cols-5">
+      <!-- Left Showcase -->
+      <div class="md:col-span-2 bg-stone-900 text-white p-8 flex flex-col justify-between">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-xs tracking-wide text-amber-200 mb-6">
+            <span>✦</span> FashionPilot AI
+          </div>
+          <h1 class="text-2xl font-semibold leading-snug mb-3">
+            商家专属 AI 营销与内容工作台
+          </h1>
+          <p class="text-stone-300 text-sm leading-relaxed">
+            一套系统管理商品素材、品牌档案、每周发布计划与多平台 AI 文案创作，严格基于真实商品资料生成，不虚构材质与库存。
+          </p>
+        </div>
+
+        <div class="space-y-3 mt-8 text-xs text-stone-300">
+          <div class="flex items-start gap-2.5">
+            <span class="text-rose-300 font-bold">01</span>
+            <span>多租户隔离架构，每家店铺独立档案与数据</span>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <span class="text-rose-300 font-bold">02</span>
+            <span>一键生成 Instagram / Facebook / 小红书 / TikTok 3 个版本</span>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <span class="text-rose-300 font-bold">03</span>
+            <span>支持 Google Cloud Run + Supabase / Cloud SQL 部署</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Auth Forms -->
+      <div class="md:col-span-3 p-8 md:p-10">
+        <div class="flex border-b border-stone-200 mb-6">
+          <button id="tab-login-btn" onclick="switchAuthTab('login')" class="pb-3 px-4 text-sm font-semibold border-b-2 border-brand-600 text-brand-600">
+            商家登录
+          </button>
+          <button id="tab-register-btn" onclick="switchAuthTab('register')" class="pb-3 px-4 text-sm font-semibold border-b-2 border-transparent text-stone-500 hover:text-stone-800">
+            免费注册新店铺
+          </button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-medium text-stone-600 mb-1">登录邮箱</label>
+            <input id="login-email" type="email" required placeholder="owner@yourstore.com"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-600 mb-1">密码</label>
+            <input id="login-password" type="password" required placeholder="输入密码"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold transition">
+            登录进入工作台
+          </button>
+          <div class="relative py-2">
+            <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-stone-200"></div></div>
+            <div class="relative flex justify-center text-xs"><span class="px-2 bg-white text-stone-400">或快速体验</span></div>
+          </div>
+          <button type="button" onclick="handleDemoLogin()"
+            class="w-full py-2.5 rounded-xl border border-brand-500/40 bg-brand-50 hover:bg-brand-100 text-brand-700 text-sm font-semibold transition">
+            一键体验演示店铺（Luna Fashion · 新加坡女装）
+          </button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" onsubmit="handleRegister(event)" class="hidden space-y-3.5">
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-stone-600 mb-1">店铺名称 *</label>
+              <input id="reg-store" type="text" required placeholder="例如：Mia Boutique"
+                class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-600 mb-1">所在城市</label>
+              <input id="reg-location" type="text" value="Singapore" placeholder="Singapore"
+                class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            </div>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-stone-600 mb-1">店主称呼</label>
+              <input id="reg-name" type="text" placeholder="例如：Mia"
+                class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-600 mb-1">所属行业</label>
+              <select id="reg-industry" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+                <option value="fashion_retail">服装时尚零售</option>
+                <option value="beauty_salon">美容美甲沙龙</option>
+                <option value="restaurant">餐饮美食门店</option>
+                <option value="interior_design">家居装修设计</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-600 mb-1">注册邮箱 *</label>
+            <input id="reg-email" type="email" required placeholder="mia@miaboutique.sg"
+              class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-600 mb-1">设置密码（至少 6 位）*</label>
+            <input id="reg-password" type="password" required minlength="6" placeholder="至少 6 位字符"
+              class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition">
+            创建店铺并进入工作台
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Authenticated App Shell -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col md:flex-row">
+    <!-- Mobile Top Bar -->
+    <div class="md:hidden flex items-center justify-between px-4 py-3 bg-white border-b border-stone-200 sticky top-0 z-30">
+      <div class="flex items-center gap-2 font-semibold text-stone-900">
+        <span class="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center text-xs">FP</span>
+        <span id="mobile-store-name">FashionPilot</span>
+      </div>
+      <button onclick="toggleMobileSidebar()" class="px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium">
+        菜单
+      </button>
+    </div>
+
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar" class="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-stone-200/90 z-40">
+      <div class="p-5 border-b border-stone-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-stone-900 text-white flex items-center justify-center font-bold text-sm">FP</div>
+          <div class="min-w-0">
+            <div class="text-sm font-bold text-stone-900 truncate" id="sidebar-store-name">Luna Fashion</div>
+            <div class="text-[11px] text-stone-400 truncate" id="sidebar-user-email">owner@store.com</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="flex-1 p-3 space-y-1 overflow-y-auto" id="nav-links">
+        <button data-page="dashboard" onclick="navigateTo('dashboard')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>🏠</span><span>首页 Dashboard</span>
+        </button>
+        <button data-page="products" onclick="navigateTo('products')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>👗</span><span>商品素材库 Products</span>
+        </button>
+        <button data-page="studio" onclick="navigateTo('studio')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>✨</span><span>AI 内容创作中心</span>
+        </button>
+        <button data-page="weekly" onclick="navigateTo('weekly')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>📅</span><span>AI 一周营销计划</span>
+        </button>
+        <button data-page="brand" onclick="navigateTo('brand')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>🎨</span><span>品牌设置 Brand Profile</span>
+        </button>
+        <button data-page="library" onclick="navigateTo('library')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>📚</span><span>内容管理 Library</span>
+        </button>
+        <button data-page="analytics" onclick="navigateTo('analytics')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition">
+          <span>📊</span><span>数据分析 Analytics</span>
+        </button>
+      </nav>
+
+      <div class="p-4 border-t border-stone-100 space-y-2.5">
+        <div class="bg-stone-50 rounded-xl p-2.5 text-[11px] text-stone-500 space-y-1" id="runtime-badges">
+          <div>DB: 加载中...</div>
+        </div>
+        <button onclick="handleLogout()" class="w-full py-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-xs font-medium text-stone-600 transition">
+          退出登录
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Business Workspace -->
+    <main class="flex-1 md:pl-64 min-h-screen">
+      <div class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8" id="page-content">
+        <!-- Rendered dynamically by app.js -->
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal Container -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
