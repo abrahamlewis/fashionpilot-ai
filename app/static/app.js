@@ -127,7 +127,8 @@ function showAppShell() {
   document.getElementById('sidebar-user-email').textContent = state.me.user.email;
   const caps = state.me.capabilities || {};
   document.getElementById('runtime-badges').innerHTML = `
-    <div class="truncate">🗄️ ${esc(caps.database || '')}</div>
+    <div class="truncate" title="${esc(caps.database_hint || '')}">🗄️ ${esc(caps.database || '')}</div>
+    ${caps.database_is_postgres === false && caps.database_hint ? `<div class="text-[10px] text-amber-700 leading-snug">${esc(caps.database_hint)}</div>` : ''}
     <div class="truncate">🔐 ${esc(caps.auth || '')}</div>
     <div class="truncate">🤖 ${esc(caps.ai || '')}</div>
   `;
@@ -869,15 +870,23 @@ async function generateWeeklyPlan() {
 }
 
 async function approvePost(id) {
-  await api(`/api/content/${id}/approve`, { method: 'POST' });
-  showToast('已审核批准', 'success');
-  await renderWeeklyPlan();
+  try {
+    await api(`/api/content/${id}/approve`, { method: 'POST' });
+    showToast('已审核批准', 'success');
+    await renderWeeklyPlan();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function publishPost(id) {
-  await api(`/api/content/${id}/published`, { method: 'POST' });
-  showToast('已标记为已发布', 'success');
-  await renderWeeklyPlan();
+  try {
+    await api(`/api/content/${id}/published`, { method: 'POST' });
+    showToast('已标记为已发布', 'success');
+    await renderWeeklyPlan();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 /* ---------- Page 5: Brand Profile ---------- */
@@ -1123,45 +1132,57 @@ async function submitEditPost(e, postId, originPage) {
 }
 
 async function openVersionHistory(postId) {
-  const res = await api(`/api/content/${postId}/versions`);
-  const versions = res.versions || [];
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-lg font-bold">修改历史记录</h3>
-        <button onclick="closeModal()" class="text-stone-400">✕</button>
-      </div>
-      <div class="space-y-3">
-        ${versions.map((v) => `
-          <div class="p-4 rounded-xl border border-stone-200 bg-stone-50/70 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-stone-900">版本 v${v.version_number}</span>
-              <span class="text-[11px] text-stone-400">${esc(v.created_at.slice(0, 19).replace('T', ' '))}</span>
+  try {
+    const res = await api(`/api/content/${postId}/versions`);
+    const versions = res.versions || [];
+    openModal(`
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg font-bold">修改历史记录</h3>
+          <button onclick="closeModal()" class="text-stone-400">✕</button>
+        </div>
+        <div class="space-y-3">
+          ${versions.map((v) => `
+            <div class="p-4 rounded-xl border border-stone-200 bg-stone-50/70 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-stone-900">版本 v${v.version_number}</span>
+                <span class="text-[11px] text-stone-400">${esc((v.created_at || '').slice(0, 19).replace('T', ' '))}</span>
+              </div>
+              <div class="text-xs font-semibold text-stone-800">${esc(v.headline)}</div>
+              <p class="text-xs text-stone-600 whitespace-pre-line">${esc(v.caption)}</p>
+              <div class="flex justify-end">
+                <button onclick="restoreVersion('${esc(postId)}', ${v.version_number})" class="px-3 py-1 rounded-lg bg-white border border-stone-300 text-[11px] font-semibold hover:bg-stone-100">恢复为此版本</button>
+              </div>
             </div>
-            <div class="text-xs font-semibold text-stone-800">${esc(v.headline)}</div>
-            <p class="text-xs text-stone-600 whitespace-pre-line">${esc(v.caption)}</p>
-            <div class="flex justify-end">
-              <button onclick="restoreVersion('${esc(postId)}', ${v.version_number})" class="px-3 py-1 rounded-lg bg-white border border-stone-300 text-[11px] font-semibold hover:bg-stone-100">恢复为此版本</button>
-            </div>
-          </div>
-        `).join('')}
+          `).join('')}
+        </div>
       </div>
-    </div>
-  `);
+    `);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function restoreVersion(postId, versionNumber) {
-  await api(`/api/content/${postId}/restore/${versionNumber}`, { method: 'POST' });
-  closeModal();
-  showToast(`已恢复到 v${versionNumber} 的内容`, 'success');
-  await renderLibrary();
+  try {
+    await api(`/api/content/${postId}/restore/${versionNumber}`, { method: 'POST' });
+    closeModal();
+    showToast(`已恢复到 v${versionNumber} 的内容`, 'success');
+    await renderLibrary();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function deleteLibraryPost(postId) {
   if (!confirm('确认删除这条内容吗？')) return;
-  await api(`/api/content/${postId}`, { method: 'DELETE' });
-  showToast('内容已删除', 'success');
-  await renderLibrary();
+  try {
+    await api(`/api/content/${postId}`, { method: 'DELETE' });
+    showToast('内容已删除', 'success');
+    await renderLibrary();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 /* ---------- Page 7: Analytics ---------- */

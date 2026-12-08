@@ -149,6 +149,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         os.makedirs(settings.upload_dir, exist_ok=True)
+        print(f"[FashionPilot] Database mode: {settings.database_hint}")
         db.init_schema()
         db.ensure_demo_seed()
         yield
@@ -177,6 +178,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "app": settings.app_name,
             "database": "postgresql" if settings.is_postgres else "sqlite_local",
+            "database_source": settings.database_source,
+            "database_hint": settings.database_hint,
+            "cloudsql_sockets_detected": list(settings.cloudsql_sockets),
             "auth_provider": "supabase" if settings.use_supabase_auth else "local_cookie",
             "ai_provider": "gemini" if ai.is_live_gemini else "preview_fallback",
         }
@@ -387,7 +391,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "user": user,
             "tenant": {**tenant, "role": session.role},
             "capabilities": {
-                "database": "PostgreSQL (Supabase / Cloud SQL)" if settings.is_postgres else "SQLite 本地模式",
+                "database": f"PostgreSQL ({settings.database_source})" if settings.is_postgres else "SQLite 本地模式（未连接外部数据库）",
+                "database_is_postgres": settings.is_postgres,
+                "database_hint": settings.database_hint,
                 "auth": "Supabase Auth" if settings.use_supabase_auth else "Cookie 安全认证",
                 "ai": f"Gemini ({settings.gemini_model})" if ai.is_live_gemini else "智能模板预览模式（配置 GEMINI_API_KEY 后自动启用 Gemini）",
             },
@@ -645,10 +651,46 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     # ---------- Brand Profile ----------
 
+    def _ensure_brand_profile(conn: Any, tenant_id: str) -> dict[str, Any] | None:
+        bp = db.fetch_one(conn, "SELECT * FROM brand_profiles WHERE tenant_id = ?", (tenant_id,))
+        if bp:
+            return bp
+        tenant = db.fetch_one(conn, "SELECT id, name FROM tenants WHERE id = ?", (tenant_id,))
+        if not tenant:
+            return None
+        store_name = tenant.get("name") or "Fashion Store"
+        ts = now_iso()
+        db.execute(
+            conn,
+            """
+            INSERT INTO brand_profiles (
+                tenant_id, brand_name, location, description, target_audience,
+                main_products, brand_tone, languages, social_channels,
+                content_preferences, hashtag_rules, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (tenant_id) DO NOTHING
+            """,
+            (
+                tenant_id,
+                store_name,
+                "Singapore",
+                f"{store_name} 官方品牌档案",
+                "25-40岁都市消费者",
+                "女装、日常穿搭单品",
+                "自然、亲切、有质感",
+                json.dumps(["en", "zh-CN"]),
+                json.dumps({}),
+                json.dumps(["自然口语", "不要过度夸张", "不要强制推销"]),
+                json.dumps([]),
+                ts,
+            ),
+        )
+        return db.fetch_one(conn, "SELECT * FROM brand_profiles WHERE tenant_id = ?", (tenant_id,))
+
     @app.get("/api/brand-profile")
     def get_brand_profile(session: SessionPayload = Depends(require_session)) -> dict[str, Any]:
         with db.connection() as conn:
-            bp = db.fetch_one(conn, "SELECT * FROM brand_profiles WHERE tenant_id = ?", (session.tenant_id,))
+            bp = _ensure_brand_profile(conn, session.tenant_id)
         if not bp:
             raise HTTPException(status_code=404, detail="品牌档案不存在")
         bp["languages"] = decode_json_field(bp.get("languages"), ["en", "zh-CN"])
@@ -666,13 +708,26 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             db.execute(
                 conn,
                 """
-                UPDATE brand_profiles
-                SET brand_name = ?, location = ?, description = ?, target_audience = ?,
-                    main_products = ?, brand_tone = ?, languages = ?, social_channels = ?,
-                    content_preferences = ?, hashtag_rules = ?, updated_at = ?
-                WHERE tenant_id = ?
+                INSERT INTO brand_profiles (
+                    tenant_id, brand_name, location, description, target_audience,
+                    main_products, brand_tone, languages, social_channels,
+                    content_preferences, hashtag_rules, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET
+                    brand_name = EXCLUDED.brand_name,
+                    location = EXCLUDED.location,
+                    description = EXCLUDED.description,
+                    target_audience = EXCLUDED.target_audience,
+                    main_products = EXCLUDED.main_products,
+                    brand_tone = EXCLUDED.brand_tone,
+                    languages = EXCLUDED.languages,
+                    social_channels = EXCLUDED.social_channels,
+                    content_preferences = EXCLUDED.content_preferences,
+                    hashtag_rules = EXCLUDED.hashtag_rules,
+                    updated_at = EXCLUDED.updated_at
                 """,
                 (
+                    session.tenant_id,
                     body.brand_name.strip(),
                     body.location.strip(),
                     body.description.strip(),
@@ -684,7 +739,6 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                     json.dumps(body.content_preferences),
                     json.dumps(body.hashtag_rules),
                     ts,
-                    session.tenant_id,
                 ),
             )
             db.execute(
@@ -731,7 +785,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         tid = session.tenant_id
         with db.connection() as conn:
-            brand = db.fetch_one(conn, "SELECT * FROM brand_profiles WHERE tenant_id = ?", (tid,)) or {}
+            brand = _ensure_brand_profile(conn, tid) or {}
             brand["languages"] = decode_json_field(brand.get("languages"), ["en", "zh-CN"])
             brand["content_preferences"] = decode_json_field(brand.get("content_preferences"), [])
 
@@ -797,7 +851,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     async def generate_weekly_plan(session: SessionPayload = Depends(require_session)) -> dict[str, Any]:
         tid = session.tenant_id
         with db.connection() as conn:
-            brand = db.fetch_one(conn, "SELECT * FROM brand_profiles WHERE tenant_id = ?", (tid,)) or {}
+            brand = _ensure_brand_profile(conn, tid) or {}
             brand["languages"] = decode_json_field(brand.get("languages"), ["en", "zh-CN"])
             brand["content_preferences"] = decode_json_field(brand.get("content_preferences"), [])
             products = _hydrate_products(conn, tid)
@@ -901,7 +955,6 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     # ---------- Calendar & Content Library ----------
 
     def _query_posts(
-        self,
         conn: Any,
         tenant_id: str,
         *,

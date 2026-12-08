@@ -8,7 +8,8 @@ import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Iterator
 
 from .config import Settings
@@ -197,6 +198,20 @@ def decode_json_field(value: Any, default: Any) -> Any:
     return default
 
 
+def _normalize_value(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return value
+
+
+def normalize_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: _normalize_value(v) for k, v in row.items()}
+
+
 class Database:
     """Thin dual-driver database adapter (PostgreSQL via psycopg3 or SQLite)."""
 
@@ -210,7 +225,12 @@ class Database:
             import psycopg
             from psycopg.rows import dict_row
 
-            conn = psycopg.connect(self.settings.database_url, row_factory=dict_row)
+            conn = psycopg.connect(
+                self.settings.database_url,
+                row_factory=dict_row,
+                prepare_threshold=None,
+                connect_timeout=10,
+            )
             try:
                 yield conn
                 conn.commit()
@@ -251,11 +271,11 @@ class Database:
         row = cur.fetchone()
         if row is None:
             return None
-        return dict(row)
+        return normalize_row(dict(row))
 
     def fetch_all(self, conn: Any, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
         cur = self.execute(conn, query, params)
-        return [dict(r) for r in cur.fetchall()]
+        return [normalize_row(dict(r)) for r in cur.fetchall()]
 
     def init_schema(self) -> None:
         if self.is_postgres:

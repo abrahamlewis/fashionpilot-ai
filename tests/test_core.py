@@ -1,14 +1,19 @@
 """Zero-dependency unit tests for FashionPilot AI core logic."""
 
 import asyncio
+import ast
+from datetime import datetime, timezone
+from decimal import Decimal
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
+import uuid
 
 from app.ai_provider import AIProvider, build_generation_prompt
 from app.analytics import build_analytics_report
-from app.config import Settings
-from app.db import Database
+from app.config import Settings, resolve_database_config
+from app.db import Database, normalize_row
 from app.security import create_session_token, hash_password, verify_password, verify_session_token
 
 
@@ -77,6 +82,78 @@ class DatabaseAndSeedTests(unittest.TestCase):
             self.assertEqual(len(products), 4)
             self.assertEqual(len(posts), 5)
             self.assertEqual(len(metrics), 5)
+
+    def test_normalize_row_converts_postgres_types(self) -> None:
+        uid = uuid.uuid4()
+        now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+        row = normalize_row(
+            {
+                "id": uid,
+                "price": Decimal("59.90"),
+                "created_at": now,
+                "name": "Floral Dress",
+            }
+        )
+        self.assertEqual(row["id"], str(uid))
+        self.assertEqual(row["price"], 59.9)
+        self.assertEqual(row["created_at"], now.isoformat())
+        self.assertEqual(row["name"], "Floral Dress")
+
+    def test_session_token_accepts_uuid_objects(self) -> None:
+        uid = uuid.uuid4()
+        tid = uuid.uuid4()
+        token = create_session_token(
+            user_id=uid,  # type: ignore[arg-type]
+            tenant_id=tid,  # type: ignore[arg-type]
+            email="shop@example.com",
+            role="owner",
+            secret="test-secret",
+        )
+        payload = verify_session_token(token, "test-secret")
+        self.assertIsNotNone(payload)
+        assert payload is not None
+        self.assertEqual(payload.user_id, str(uid))
+        self.assertEqual(payload.tenant_id, str(tid))
+
+    def test_resolve_database_config_variants(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"DATABASE_URL": '"postgresql+psycopg://u:p@db.example.com:6543/postgres"'},
+            clear=True,
+        ):
+            url, source, _ = resolve_database_config("/nonexistent-cloudsql-dir")
+            self.assertEqual(url, "postgresql://u:p@db.example.com:6543/postgres")
+            self.assertEqual(source, "DATABASE_URL")
+
+        with patch.dict(
+            os.environ,
+            {
+                "CLOUD_SQL_CONNECTION_NAME": "proj:asia-southeast1:fp-db",
+                "DB_USER": "postgres",
+                "DB_PASSWORD": "p@ss/word",
+                "DB_NAME": "fashionpilot",
+            },
+            clear=True,
+        ):
+            url, source, _ = resolve_database_config("/nonexistent-cloudsql-dir")
+            self.assertEqual(
+                url,
+                "postgresql://postgres:p%40ss%2Fword@/fashionpilot?host=/cloudsql/proj:asia-southeast1:fp-db",
+            )
+            self.assertEqual(source, "CLOUD_SQL_VARS")
+
+    def test_main_query_posts_has_no_bogus_self_param(self) -> None:
+        main_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "app", "main.py")
+        with open(main_path, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=main_path)
+        query_posts_funcs = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "_query_posts"
+        ]
+        self.assertEqual(len(query_posts_funcs), 1)
+        arg_names = [a.arg for a in query_posts_funcs[0].args.args]
+        self.assertEqual(arg_names, ["conn", "tenant_id"])
 
 
 class AIProviderAndAnalyticsTests(unittest.TestCase):

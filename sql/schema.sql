@@ -1,7 +1,14 @@
 -- FashionPilot AI — Multi-tenant PostgreSQL / Supabase Schema
 -- Compatible with both Supabase PostgreSQL and Google Cloud SQL (PostgreSQL 15+)
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+DO $$
+BEGIN
+    CREATE EXTENSION IF NOT EXISTS pgcrypto;
+EXCEPTION
+    WHEN insufficient_privilege OR undefined_file THEN
+        -- PostgreSQL 13+ provides built-in gen_random_uuid() without pgcrypto
+        NULL;
+END $$;
 
 -- 1. 商家 (Tenants)
 CREATE TABLE IF NOT EXISTS tenants (
@@ -180,17 +187,23 @@ CREATE INDEX IF NOT EXISTS idx_ai_jobs_tenant ON ai_jobs(tenant_id, created_at D
 CREATE INDEX IF NOT EXISTS idx_metrics_tenant_post ON post_metrics(tenant_id, post_id);
 
 -- Row-Level Security (RLS) setup for Supabase
-ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
-ALTER TABLE brand_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE product_variants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE assets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE campaigns ENABLE ROW LEVEL SECURITY;
-ALTER TABLE content_posts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE content_versions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ai_jobs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE post_metrics ENABLE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+    ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE brand_profiles ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE product_variants ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE assets ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE campaigns ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE content_posts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE content_versions ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE ai_jobs ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE post_metrics ENABLE ROW LEVEL SECURITY;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        NULL;
+END $$;
 
 -- Note: When connecting from Cloud Run backend with the Supabase Postgres connection string
 -- (postgres role / service role) or Cloud SQL owner, backend enforces tenant_id in every query.

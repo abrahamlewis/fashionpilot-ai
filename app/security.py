@@ -63,10 +63,10 @@ def create_session_token(
 ) -> str:
     """Create a URL-safe HMAC-SHA256 signed session token."""
     payload = {
-        "uid": user_id,
-        "tid": tenant_id,
-        "email": email,
-        "role": role,
+        "uid": str(user_id),
+        "tid": str(tenant_id),
+        "email": str(email),
+        "role": str(role),
         "exp": int(time.time()) + ttl_seconds,
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
